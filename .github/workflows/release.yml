@@ -1,0 +1,43 @@
+# Native Kotlin app release: build signed APK, then publish deltas via delta-kit ($0)
+name: release
+on:
+  push: { tags: ["v*.*.*"] }
+  workflow_dispatch:
+    inputs:
+      version_name: { required: true, type: string }
+      version_code: { required: true, type: string }
+permissions: { contents: write }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v3
+      - name: Decode keystore (from GitHub Secrets — never in git)
+        run: |
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > /tmp/app.jks
+          {
+            echo "STORE_FILE=/tmp/app.jks"
+            echo "STORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
+            echo "KEY_ALIAS=$ANDROID_KEY_ALIAS"
+            echo "KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
+          } >> "$GITHUB_ENV"
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Build signed APK
+        run: ./gradlew :app:assembleRelease --no-daemon
+      - name: Publish deltas (patches + update.json)
+        uses: Almuarif17/delta-kit/.github/workflows/delta-publish.yml@v1
+        with:
+          new_apk_path: app/build/outputs/apk/release/app-release.apk
+          package_name: ${{ vars.PACKAGE_NAME }}
+          version_name: ${{ inputs.version_name || github.ref_name }}
+          version_code: ${{ inputs.version_code }}
+          keep_bases: "3"
+        secrets: inherit
