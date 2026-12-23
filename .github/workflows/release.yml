@@ -1,18 +1,28 @@
 # Native Kotlin app release: build signed APK, then publish deltas via delta-kit ($0)
 name: release
+# Dispatch-only by design: DeltaDeck (or you) taps "Run workflow" with the exact
+# version_name + version_code. delta-publish creates the vX.Y.Z release tag itself.
+# (A push-tags trigger would break here: version_code would be empty and the
+#  name would double the "v" -> "vv1.0.1". It would also double-run when a tag is pushed.)
 on:
-  push: { tags: ["v*.*.*"] }
   workflow_dispatch:
     inputs:
-      version_name: { required: true, type: string }
-      version_code: { required: true, type: string }
+      version_name: { required: true, type: string, description: "Version name WITHOUT leading v (e.g. 1.0.1)" }
+      version_code: { required: true, type: string, description: "Version code, must increase every release (e.g. 42)" }
 permissions: { contents: write }
 jobs:
   build:
+    outputs:
+      version_name: ${{ steps.version.outputs.version_name }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve version (strip leading v, fail-safe)
+        id: version
+        run: |
+          VN="${{ inputs.version_name }}"
+          echo "version_name=${VN#v}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with: { distribution: temurin, java-version: "17" }
       - uses: gradle/actions/setup-gradle@v3
@@ -32,12 +42,20 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
       - name: Build signed APK
         run: ./gradlew :app:assembleRelease --no-daemon
-      - name: Publish deltas (patches + update.json)
-        uses: Almuarif17/delta-kit/.github/workflows/delta-publish.yml@v1
+      - name: Upload APK artifact for publish job
+        uses: actions/upload-artifact@v4
         with:
-          new_apk_path: app/build/outputs/apk/release/app-release.apk
-          package_name: ${{ vars.PACKAGE_NAME }}
-          version_name: ${{ inputs.version_name || github.ref_name }}
-          version_code: ${{ inputs.version_code }}
-          keep_bases: "3"
-        secrets: inherit
+          name: new-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+  publish:
+    needs: build
+    uses: Almuarif17/delta-kit/.github/workflows/delta-publish.yml@v1
+    with:
+      new_apk_path: app/build/outputs/apk/release/app-release.apk
+      apk_artifact: new-apk
+      package_name: ${{ vars.PACKAGE_NAME }}
+      version_name: ${{ needs.build.outputs.version_name }}
+      version_code: ${{ inputs.version_code }}
+      keep_bases: "3"
+    secrets: inherit
