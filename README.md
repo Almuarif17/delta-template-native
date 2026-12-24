@@ -9,7 +9,7 @@ Repo **Settings** → tick **Template repository** → Save.
 `__PACKAGE_ID__` · `__APP_NAME__` · `__GITHUB_REPO__` · `__TRACK__`
 
 ## What's here
-- `.github/workflows/release.yml` — builds signed APK, then calls `Almuarif17/delta-kit` `@v2`
+- `.github/workflows/release.yml` — builds signed APK, then calls `Almuarif17/delta-kit` `@v3`
 - `udu.yml` — app config read by workflow + DeltaDeck
 - `UpdateScreen.kt` — pre-wired "Check for updates" screen (copy into app)
 
